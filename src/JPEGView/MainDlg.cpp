@@ -960,7 +960,15 @@ LRESULT CMainDlg::OnMButtonDown(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM lParam,
 	if (m_nPendingMButtonCommand > 0) {
 		return 0;
 	}
-	StartDragging(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), false);
+	// Same as in OnMButtonUp: inside a popup menu's modal loop the message carries
+	// screen coordinates, so use the cursor position for the client point.
+	CPoint dragStart;
+	if (!::GetCursorPos(&dragStart)) {
+		dragStart = CPoint(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+	} else {
+		::ScreenToClient(m_hWnd, &dragStart);
+	}
+	StartDragging(dragStart.x, dragStart.y, false);
 	return 0;
 }
 
@@ -968,8 +976,17 @@ LRESULT CMainDlg::OnMButtonUp(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM lParam, B
 	int nCommand = m_nPendingMButtonCommand;
 	m_nPendingMButtonCommand = -1;
 
-	CPoint releasePoint(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
-	::ClientToScreen(m_hWnd, &releasePoint);
+	// While a popup menu's modal loop runs, mouse messages are forwarded to this
+	// window with screen coordinates in lParam instead of client coordinates.
+	// Converting them again with ClientToScreen() shifts the release point by the
+	// window position, so a click inside the window can be mistaken for a click
+	// outside of it and the pending command (e.g. 'MouseM = IDM_EXIT') is silently
+	// dropped. The cursor position is the actual release point in both cases.
+	CPoint releasePoint;
+	if (!::GetCursorPos(&releasePoint)) {
+		releasePoint = CPoint(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+		::ClientToScreen(m_hWnd, &releasePoint);
+	}
 	CRect windowRect;
 	GetWindowRect(&windowRect);
 	bool bReleasedWithinWindow = windowRect.PtInRect(releasePoint) != FALSE;
